@@ -1,0 +1,86 @@
+name: EventEase CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    name: Backend Tests
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: ./backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Apply migrations
+        run: |
+          python -m alembic upgrade head
+
+      - name: Run backend tests
+        run: python -m pytest
+
+  frontend-tests:
+    name: Frontend Tests
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: ./frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run frontend tests
+        run: npm test
+
+  lint-build:
+    name: Lint and Build
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: ./frontend
+    needs: [backend-tests, frontend-tests]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run lint
+        run: npm run lint
+
+      - name: Build frontend
+        run: npm run build
+
+  security-scan:
+    name: Security Scan
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check for secrets
+        run: |
+          if grep -r "password\|secret\|key" . --include="*.env" --include="*.py" --include="*.yml" --include="*.yaml" | grep -v "#" | grep -v "^#" | grep -vi "example\|placeholder\|test" | grep -E "(password|secret|key).*=.*[^!@#$%^&*()]"; then
+            echo "::error::Potential secrets found in code"
+            exit 1
+          fi
+        echo "No hardcoded secrets detected"
